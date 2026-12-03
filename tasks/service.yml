@@ -3,7 +3,6 @@
   ansible.builtin.command: httpd -t
   register: __apache_configtest
   changed_when: false
-  check_mode: false
 
 - name: Enable and start php-fpm
   ansible.builtin.systemd_service:

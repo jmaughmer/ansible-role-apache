@@ -53,6 +53,7 @@
       loop: >-
         {{ ([apache_document_root] + apache_vhosts | map(attribute='document_root', default=apache_document_root) | list
             + ([apache_letsencrypt_webroot] if apache_tls_source == 'letsencrypt' else []))
+           | map('regex_replace', '(?<=.)/+$', '')
            | unique | reject('match', '^/var/www(/|$)') }}
 
     - name: Add custom file contexts
@@ -65,6 +66,15 @@
       loop_control:
         label: "{{ item.target }}"
 
+    - name: Stat custom SELinux fcontext base paths
+      ansible.builtin.stat:
+        path: "{{ item.restore_path | default(item.target | regex_replace('\\(/\\.\\*\\)\\??\\$?$', '')) }}"
+        get_checksum: false
+      loop: "{{ apache_selinux_fcontexts | rejectattr('state', 'equalto', 'absent') | list }}"
+      loop_control:
+        label: "{{ item.target }}"
+      register: __apache_custom_fcontext_stats
+
     # argv, not one string: a document root with a space must stay one argument.
     - name: Restore file contexts
       ansible.builtin.command:
@@ -72,10 +82,15 @@
       register: __apache_restorecon
       changed_when: __apache_restorecon.stdout | length > 0
       vars:
+        __apache_custom_paths: >-
+          {{ __apache_custom_fcontext_stats.results | default([])
+             | selectattr('stat.exists', 'defined') | selectattr('stat.exists')
+             | map(attribute='stat.path') | list }}
         __apache_selinux_paths: >-
           {{ ([apache_document_root, apache_tls_dir]
               + (apache_vhosts | map(attribute='document_root', default=apache_document_root) | list)
-              + ([apache_letsencrypt_webroot] if apache_tls_source == 'letsencrypt' else [])) | unique }}
+              + ([apache_letsencrypt_webroot] if apache_tls_source == 'letsencrypt' else [])
+              + __apache_custom_paths) | unique }}
 
     - name: Set SELinux booleans
       ansible.posix.seboolean:

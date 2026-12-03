@@ -98,5 +98,8 @@
           header('Set-Cookie: plain=1; path=/', false);
           header('Set-Cookie: lower=1; path=/; secure; HttpOnly', false);
           header('Set-Cookie: upper=1; path=/; Secure; HttpOnly', false);
+          // SecureToken starts with "Secure": the flag regexes carry an attribute
+          // boundary, so Secure and HttpOnly must still be appended here.
+          header('Set-Cookie: prefix=1; path=/; SecureToken=1', false);
           echo 'cookies-ok';
         mode: "0644"

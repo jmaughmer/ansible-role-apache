@@ -13,15 +13,24 @@
     line: "ServerAdmin {{ apache_server_admin }}"
   notify: Reload httpd
 
+- name: Check whether httpd module configs exist
+  ansible.builtin.stat:
+    path: /etc/httpd/conf.modules.d
+  register: __apache_modules_dir
+  check_mode: false
+  when: apache_disabled_modules | length > 0
+
 - name: Find modules to disable
   ansible.builtin.command: >-
-    grep -lE '^\s*LoadModule\s+({{ apache_disabled_modules | join('|') }})_module\b'
+    grep -lE '^\s*LoadModule\s+({{ apache_disabled_modules | map('regex_escape') | join('|') }})_module\b'
     /etc/httpd/conf.modules.d/ -r --include=*.conf
   register: __apache_module_files
   changed_when: false
   failed_when: __apache_module_files.rc > 1
   check_mode: false
-  when: apache_disabled_modules | length > 0
+  when:
+    - apache_disabled_modules | length > 0
+    - __apache_modules_dir.stat.exists | default(false)
 
 - name: Disable unneeded modules
   ansible.builtin.replace:
@@ -29,6 +38,7 @@
     regexp: '^(\s*LoadModule\s+(?:{{ apache_disabled_modules | join("|") }})_module\b.*)$'
     replace: '# Disabled by Ansible: \1'
   loop: "{{ __apache_module_files.stdout_lines | default([]) }}"
+  when: __apache_modules_dir.stat.exists | default(false)
   notify: Restart httpd
 
 - name: Blank out package configuration files
@@ -41,16 +51,33 @@
   loop: "{{ apache_blank_confs }}"
   notify: Reload httpd
 
-- name: Create the document root and the default vhost include directory
+- name: Create the default vhost include directory
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: /etc/httpd/conf.d/default-ssl.d
     state: directory
     owner: root
     group: root
     mode: "0755"
+
+- name: Check existing document root directories
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
   loop: >-
-    {{ ([apache_document_root, '/etc/httpd/conf.d/default-ssl.d']
+    {{ ([apache_document_root]
         + apache_vhosts | map(attribute='document_root', default=apache_document_root) | list) | unique }}
+  register: __apache_docroot_stats
+
+- name: Create missing document root directories
+  ansible.builtin.file:
+    path: "{{ item.item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ __apache_docroot_stats.results | rejectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
 
 - name: Write the Apache configuration
   ansible.builtin.template:

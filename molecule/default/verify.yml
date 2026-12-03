@@ -1,7 +1,7 @@
 ---
 - name: Verify
   hosts: all
-  gather_facts: false
+  gather_facts: true
   tasks:
     - name: Collect service state
       ansible.builtin.service_facts:
@@ -32,8 +32,12 @@
         that:
           - php.content == 'php-ok'
           - php.server == 'Apache'
+          - php.etag is not defined
           - php.x_powered_by is not defined
           - php.x_content_type_options == 'nosniff'
+          - php.x_frame_options == 'SAMEORIGIN'
+          - php.referrer_policy == 'strict-origin-when-cross-origin'
+          - php.permissions_policy is defined
           - php.strict_transport_security is defined
         fail_msg: "{{ php | to_json }}"
 
@@ -45,20 +49,37 @@
         return_content: true
       register: cookies
 
+    # The prefix cookie carries "SecureToken=1": the flag regexes need an
+    # attribute boundary so Secure/HttpOnly are still appended. \b keeps the
+    # "secure" inside "securetoken" from counting, so the Secure total is one
+    # per cookie (4), and it stays 3 if the boundary fix is missing.
     - name: Assert every cookie has each flag exactly once
       ansible.builtin.assert:
         that:
           - cookies.content == 'cookies-ok'
-          - cookies.set_cookie | lower | regex_findall('secure') | length == 3
-          - cookies.set_cookie | lower | regex_findall('httponly') | length == 3
+          - cookies.set_cookie | lower | regex_findall('secure\\b') | length == 4
+          - cookies.set_cookie | lower | regex_findall('httponly\\b') | length == 4
         fail_msg: "{{ cookies.set_cookie | default('no Set-Cookie header') }}"
 
+    # The headers use "Header always set", so error responses carry them too.
+    - name: Error responses carry the security headers as well
+      ansible.builtin.uri:
+        url: https://127.0.0.1/nonexistent-page
+        validate_certs: false
+        status_code: 404
+      register: notfound
+      failed_when: >-
+        notfound.status != 404
+        or notfound.x_content_type_options | default('') != 'nosniff'
+        or notfound.x_frame_options | default('') != 'SAMEORIGIN'
+
     # www.example.test is also apache_server_name: the default vhost must not hide it.
+    # app-alias.example.test is a server_alias: it must be in the self-signed SANs.
     - name: Name-based vhosts answer with a certificate the CA verifies  # noqa: command-instead-of-module
       ansible.builtin.command: >-
         curl -sS --fail --cacert /etc/pki/httpd/ca.crt --resolve {{ item }}:443:127.0.0.1
         https://{{ item }}/index.php
-      loop: [app.example.test, www.example.test]
+      loop: [app.example.test, app-alias.example.test, www.example.test]
       register: vhost
       changed_when: false
       failed_when: vhost.rc != 0 or vhost.stdout != 'php-ok'
@@ -99,3 +120,35 @@
     - name: Assert the PHP page is trusted
       ansible.builtin.assert:
         that: "'/srv/app/index.php ' in (trust.content | b64decode)"
+
+    # The lab VMs exist to cover what containers could not: SELinux enforcing,
+    # firewalld, and the non-loopback path through it.
+    - name: Assert SELinux is enforcing
+      ansible.builtin.assert:
+        that: ansible_facts.selinux.mode == 'enforcing'
+        fail_msg: SELinux is not enforcing
+
+    - name: Assert relocated document root has httpd_sys_content_t
+      ansible.builtin.stat:
+        path: /srv/app/index.php
+      register: app_stat
+      failed_when: app_stat.stat.secontext is not defined or app_stat.stat.secontext.split(':')[2] != 'httpd_sys_content_t'
+
+    - name: Assert firewalld is running
+      ansible.builtin.assert:
+        that: ansible_facts.services['firewalld.service'].state == 'running'
+        fail_msg: firewalld is not running
+
+    - name: Check firewalld ports in public zone  # noqa: command-instead-of-module
+      ansible.builtin.command: firewall-cmd --zone=public --list-ports
+      register: fw_ports
+      changed_when: false
+      failed_when: "'80/tcp' not in fw_ports.stdout or '443/tcp' not in fw_ports.stdout"
+
+    - name: Reach HTTPS on the non-loopback host IP (exercises firewalld)
+      ansible.builtin.uri:
+        url: "https://{{ ansible_facts.default_ipv4.address }}/app/index.php"
+        validate_certs: false
+        return_content: true
+      register: ext_php
+      failed_when: ext_php.content != 'php-ok'

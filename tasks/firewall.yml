@@ -1,6 +1,7 @@
 ---
 - name: Gather service facts
   ansible.builtin.service_facts:
+  when: apache_firewalld_manage | bool
 
 - name: Open firewalld for Apache
   ansible.posix.firewalld:

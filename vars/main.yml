@@ -20,6 +20,9 @@ __apache_ssl_certificate_names: "{{ ssl_certificates | map(attribute='name', def
 # entry: ssl_certificates names, apache_conf_snippets names, vhost server_names
 # and the fapolicyd trust file. No slashes, spaces or "..".
 __apache_file_name_pattern: '^(?!.*\.\.)[A-Za-z0-9_*][A-Za-z0-9._*-]*$'
+# A vhost server_name doubles as a log file name, and Apache ServerName takes no
+# wildcard (only ServerAlias does), so no * here.
+__apache_host_name_pattern: '^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._-]*$'
 __apache_ssl_certificate_name_pattern: "{{ __apache_file_name_pattern }}"
 __apache_tls_default_certificate: >-
   {{ apache_tls_default_certificate if apache_tls_default_certificate | length > 0

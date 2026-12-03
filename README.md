@@ -43,11 +43,14 @@ Whichever you pick, the default virtual host uses `apache_tls_cert_path` and `ap
 
 The role writes its own `/etc/httpd/conf.d/ssl.conf` in place of the one from mod_ssl; it is a `noreplace` config file, so package updates leave it alone.
 
+Tasks that shell out to `httpd` or read its configuration directories are skipped in `--check` mode until the packages exist. The `community.crypto` certificate generation and validation cannot run in `--check` mode on a host that has never been provisioned either: `python3-cryptography` is only installed by the install step, so a first run there must run without `--check` once before a dry run covers the TLS paths.
+
 ### Self-signed
 
 ```yaml
 # A private CA plus a server certificate, RSA 3072 / SHA-256. SANs cover
-# apache_server_name, the short hostname, localhost and every apache_vhosts name.
+# apache_server_name, the short hostname, localhost and every apache_vhosts
+# name and server_aliases entry.
 apache_tls_source: selfsigned
 ```
 
@@ -58,7 +61,7 @@ Files go to `/etc/pki/httpd` (`server.crt`, `server.key` mode 0600, `ca.crt`, `c
 ```yaml
 apache_tls_source: provided
 ssl_certificates:
-  - name: "{{ ansible_fqdn }}"
+  - name: "{{ ansible_facts['fqdn'] }}"
     certificate:
       content: |
         -----BEGIN CERTIFICATE-----
@@ -70,7 +73,7 @@ ssl_certificates:
         ...
 ```
 
-`name` is also the file name: each entry becomes `/etc/pki/httpd/<name>.crt` (mode 0644) and `<name>.key` (mode 0600). Put any intermediate certificates in `certificate.content`, after the server certificate. Recent ansible-core versions print a deprecation warning for `ansible_fqdn`; `ansible_facts['fqdn']` gives the same name without it.
+`name` is also the file name: each entry becomes `/etc/pki/httpd/<name>.crt` (mode 0644) and `<name>.key` (mode 0600). Put any intermediate certificates in `certificate.content`, after the server certificate.
 
 Encrypt each key with Ansible Vault. This prints the `content: !vault |` block to paste under `key:`:
 
@@ -97,7 +100,8 @@ Removing an entry doesn't delete its files.
 apache_tls_source: letsencrypt
 apache_letsencrypt_terms_agreed: true   # accepts the CA's subscriber agreement
 apache_letsencrypt_email: netops@example.com
-# One certificate for all of these. Defaults to apache_server_name plus every apache_vhosts name.
+# One certificate for all of these. Defaults to apache_server_name plus every
+# apache_vhosts name and server_aliases entry.
 apache_letsencrypt_domains: [ipam.example.com, ipam.example.net]
 ```
 
@@ -126,7 +130,7 @@ The default TLS virtual host serves `apache_document_root` for every name no oth
 
 Another role in the same play can write its own files and `notify: reload httpd` (or `restart httpd`, `restart php-fpm`). The role runs `httpd -t` before starting or reloading.
 
-Names are checked before anything is written: a snippet `name` becomes `/etc/httpd/conf.d/<name>.conf` and a vhost `server_name` goes into that vhost's log file names, so both must be letters, digits and `. _ - *` — no slashes, spaces or `..`.
+Names are checked before anything is written: a snippet `name` becomes `/etc/httpd/conf.d/<name>.conf` and a vhost `server_name` goes into that vhost's log file names, so snippet names allow letters, digits and `. _ - *`, and a vhost `server_name` only letters, digits and `. _ -` — no slashes, spaces or `..` anywhere, and no `*` in a `server_name` (`ServerName` takes no wildcard; use `server_aliases`). `apache_blank_confs` entries are checked the same way, and a vhost's `tls_cert_path` and `tls_key_path` must be set together.
 
 The default vhost is the first `*:443` vhost Apache reads. A file in `conf.d` that sorts before `ssl.conf` and defines its own `*:443` vhost will take that place.
 
@@ -158,7 +162,7 @@ The document root gets `Options None` and `AllowOverride None`. Logs use a `comb
 
 ## SELinux
 
-With SELinux enforcing, the role labels non-standard listener ports as `http_port_t`, labels document roots and the Let's Encrypt webroot outside `/var/www` as `httpd_sys_content_t`, and runs `restorecon`. Set booleans with `apache_selinux_booleans` (for example `httpd_can_network_connect_db` when PHP talks to a database over TCP), and add writable paths with `apache_selinux_fcontexts` (`httpd_sys_rw_content_t`).
+With SELinux enforcing, the role labels non-standard listener ports as `http_port_t`, labels document roots and the Let's Encrypt webroot outside `/var/www` as `httpd_sys_content_t`, and runs `restorecon`. Set booleans with `apache_selinux_booleans` (for example `httpd_can_network_connect_db` when PHP talks to a database over TCP), and add writable paths with `apache_selinux_fcontexts` (`httpd_sys_rw_content_t`). `restorecon` also relabels the existing base path behind every `apache_selinux_fcontexts` target: the target with its trailing regex (such as `(/.*)?`) stripped, or `restore_path: /srv/app/data` on the entry when a complex target cannot be read that way.
 
 ## fapolicyd
 
@@ -172,7 +176,7 @@ TLS follows the system crypto policy, and self-signed certificates use RSA 3072 
 
 See [`defaults/main.yml`](defaults/main.yml) for every variable with comments.
 
-Tags: `apache_install`, `apache_tls`, `apache_letsencrypt`, `apache_config`, `apache_php`, `apache_security`, `apache_selinux`, `apache_fapolicyd`, `apache_fips`, `apache_firewall`, `apache_service`.
+Tags: `apache`, `apache_assert`, `apache_install`, `apache_tls`, `apache_letsencrypt`, `apache_config`, `apache_php`, `apache_security`, `apache_selinux`, `apache_fapolicyd`, `apache_fips`, `apache_firewall`, `apache_service`.
 
 ## Testing
 
@@ -206,7 +210,8 @@ escape `conf.d`.
 Tests run on the lab's molecule control machine: `molecule`, `molecule-proxmox` and the
 role's collections are preinstalled there, and the driver's connection secrets and SSH key
 live only in its own config files. Nothing lab-specific is in this repo beyond the fleet
-template names and the default VMID bands (9210–9211 for `default`, 9212–9213 for
+template names, the inline `${LAB_NODE:-galactica}` and `${LAB_STORAGE:-galactica-fast}`
+fallback defaults, and the default VMID bands (9210–9211 for `default`, 9212–9213 for
 `provided`); hosts, tokens and subnets never leave the control machine. The Test Lab
 project's `molecule-labnet/` directory documents
 the lab itself. For several runs of this repo at once, use the lab's `mlab` wrapper, which
@@ -222,8 +227,9 @@ Lint with `yamllint .` and `ansible-lint` (configured by [`.yamllint`](.yamllint
 control machine.
 
 Not covered by the scenarios: the Let's Encrypt paths against a Pebble test CA (the
-removed `letsencrypt` container scenario), and running the EL8 target on the older
-ansible-core those scenarios pinned. Let's Encrypt staging can be exercised manually with
+removed `letsencrypt` container scenario), running the EL8 target on the older
+ansible-core those scenarios pinned, and the HTTP→HTTPS redirect with a non-default
+`apache_listen_http` port (the scenarios only exercise 80→443). Let's Encrypt staging can be exercised manually with
 `apache_letsencrypt_server` pointed at the staging directory.
 
 ## License

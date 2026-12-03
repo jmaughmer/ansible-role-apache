@@ -188,3 +188,32 @@
           ansible.builtin.include_tasks: tasks/expect_failure.yml
           vars:
             expected: apache_conf_snippets needs a name
+
+    - name: Reject a blanked package conf name that would escape /etc/httpd/conf.d
+      block:
+        - name: Restore the valid snippets and break the blanked conf name
+          ansible.builtin.set_fact:
+            apache_conf_snippets: []
+            apache_blank_confs:
+              - ../../etc/cron.d/evil
+
+        - name: Run the role expecting the blanked conf rejection
+          ansible.builtin.include_tasks: tasks/expect_failure.yml
+          vars:
+            expected: apache_blank_confs must be safe
+
+    - name: Reject a vhost that sets only one of tls_cert_path and tls_key_path
+      block:
+        - name: Restore the blanked confs and set a partial TLS path on the vhost
+          ansible.builtin.set_fact:
+            apache_blank_confs: [welcome.conf, autoindex.conf, userdir.conf]
+            apache_vhosts:
+              - server_name: app.example.test
+                document_root: /srv/app
+                ssl_certificate: app.example.test
+                tls_cert_path: /etc/pki/httpd/app.crt
+
+        - name: Run the role expecting the partial TLS path rejection
+          ansible.builtin.include_tasks: tasks/expect_failure.yml
+          vars:
+            expected: must be set together

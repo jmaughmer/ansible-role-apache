@@ -14,6 +14,9 @@
     apache_server_name: www.example.test
     apache_vhosts:
       - server_name: app.example.test
+        # Must land in the self-signed SANs and the Let's Encrypt domains
+        # without an override (server_aliases inclusion).
+        server_aliases: [app-alias.example.test]
         document_root: /srv/app
       # Same name as apache_server_name: the default vhost must not hide it.
       - server_name: www.example.test

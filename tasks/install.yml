@@ -16,7 +16,7 @@
       ansible.builtin.set_fact:
         __apache_php_enabled_stream: >-
           {{ __apache_php_module_list.stdout | default('')
-             | regex_findall('(?m)^php\s+(\S+)\s+\[e\]') | first | default('') }}
+             | regex_findall('(?m)^php\s+(\S+)\s+(?:\[[^\]]*\])*\[[^\]]*e[^\]]*\]') | first | default('') }}
 
     - name: Switch the PHP module stream
       ansible.builtin.command: "dnf -y module {{ 'enable' if __apache_php_enabled_stream == '' else 'switch-to' }} php:{{ __apache_php_stream }}"

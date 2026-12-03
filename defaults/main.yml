@@ -105,7 +105,7 @@ apache_tls_cipher_suite: PROFILE=SYSTEM
 # (0600). Put any intermediate certificates in certificate.content, after the
 # server certificate. Keep the keys in Ansible Vault, and without a passphrase,
 # because httpd can't prompt for one.
-# - name: "{{ ansible_fqdn }}"
+# - name: "{{ ansible_facts['fqdn'] }}"
 #   certificate:
 #     content: |
 #       -----BEGIN CERTIFICATE-----
@@ -125,7 +125,10 @@ apache_letsencrypt_terms_agreed: false
 apache_letsencrypt_email: ""
 # One certificate covers all of these, and each name must reach this host on
 # port 80. The first names the certificate.
-apache_letsencrypt_domains: "{{ ([apache_server_name] + (apache_vhosts | map(attribute='server_name') | list)) | unique }}"
+apache_letsencrypt_domains: >-
+  {{ ([apache_server_name]
+      + (apache_vhosts | map(attribute='server_name') | list)
+      + (apache_vhosts | selectattr('server_aliases', 'defined') | map(attribute='server_aliases') | flatten | list)) | unique }}
 # Staging, for trying things out: https://acme-staging-v02.api.letsencrypt.org/directory
 apache_letsencrypt_server: https://acme-v02.api.letsencrypt.org/directory
 # Served at /.well-known/acme-challenge/ on every virtual host.
@@ -143,7 +146,9 @@ apache_epel_manage: true
 apache_tls_selfsigned_common_name: "{{ apache_server_name }}"
 apache_tls_selfsigned_subject_alt_names: >-
   {{ (['DNS:' ~ apache_server_name, 'DNS:' ~ ansible_facts['hostname'], 'DNS:localhost', 'IP:127.0.0.1']
-      + (apache_vhosts | map(attribute='server_name') | map('regex_replace', '^', 'DNS:') | list)) | unique }}
+      + ((apache_vhosts | map(attribute='server_name') | list)
+         + (apache_vhosts | selectattr('server_aliases', 'defined') | map(attribute='server_aliases') | flatten | list))
+         | map('regex_replace', '^', 'DNS:') | list) | unique }}
 apache_tls_selfsigned_key_type: RSA
 apache_tls_selfsigned_key_size: 3072
 apache_tls_selfsigned_digest: sha256
@@ -180,6 +185,9 @@ apache_selinux_manage: true
 # e.g. { httpd_can_network_connect_db: true }
 apache_selinux_booleans: {}
 # Extra contexts: [{ target: "/srv/app/data(/.*)?", setype: httpd_sys_rw_content_t }]
+# restorecon also relabels the existing base path behind each target: the target
+# with its trailing regex (e.g. "(/.*)?") stripped, or restore_path: /srv/app/data
+# for targets that stripping cannot read.
 apache_selinux_fcontexts: []
 
 # ---------------------------------------------------------------------------

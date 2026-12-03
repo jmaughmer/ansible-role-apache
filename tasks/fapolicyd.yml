@@ -16,7 +16,7 @@
       ansible.builtin.shell: |
         set -o pipefail
         find {{ (apache_fapolicyd_trusted_dirs + apache_fapolicyd_trusted_files) | map('quote') | join(' ') }} \
-          -type f ! -name '* *' -printf '%s %p\0' | sort -z -k2 |
+          -type f ! -path '* *' -printf '%s %p\0' | sort -z -k2 |
         while IFS=' ' read -r -d '' size path; do
           printf '%s %s %s\n' "$path" "$size" "$(sha256sum "$path" | cut -d' ' -f1)"
         done
@@ -34,7 +34,7 @@
       ansible.builtin.shell: |
         set -o pipefail
         find {{ (apache_fapolicyd_trusted_dirs + apache_fapolicyd_trusted_files) | map('quote') | join(' ') }} \
-          -type f -name '* *' -printf '%p\n' 2>/dev/null | head -n 20
+          -type f -path '* *' -printf '%p\n' 2>/dev/null | head -n 20
       args:
         executable: /bin/bash
       register: __apache_fapolicyd_spaced

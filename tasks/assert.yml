@@ -26,9 +26,24 @@
     quiet: true
   when: apache_tls_source == 'provided'
 
+- name: Assert listener ports
+  ansible.builtin.assert:
+    that:
+      - (apache_listen_http | string) is match('^[0-9]+$')
+      - (apache_listen_https | string) is match('^[0-9]+$')
+      - 1 <= (apache_listen_http | int) <= 65535
+      - 1 <= (apache_listen_https | int) <= 65535
+      - (apache_listen_http | int) != (apache_listen_https | int)
+    fail_msg: apache_listen_http and apache_listen_https must be distinct TCP ports between 1 and 65535.
+    quiet: true
+
 - name: Assert the supplied certificate entries
   ansible.builtin.assert:
     that:
+      - ssl_certificates | selectattr('certificate', 'undefined') | list | length == 0
+      - ssl_certificates | selectattr('certificate', 'none') | list | length == 0
+      - ssl_certificates | selectattr('key', 'undefined') | list | length == 0
+      - ssl_certificates | selectattr('key', 'none') | list | length == 0
       - ssl_certificates | selectattr('certificate.content', 'undefined') | list | length == 0
       - ssl_certificates | selectattr('key.content', 'undefined') | list | length == 0
       - __apache_ssl_certificate_names | reject('match', __apache_ssl_certificate_name_pattern) | list | length == 0
@@ -67,12 +82,23 @@
   ansible.builtin.assert:
     that:
       - apache_vhosts | selectattr('server_name', 'undefined') | list | length == 0
-      - apache_vhosts | map(attribute='server_name') | list | unique | length == apache_vhosts | length
-      - apache_vhosts | map(attribute='server_name', default='') | reject('match', __apache_file_name_pattern) | list | length == 0
+      - apache_vhosts | map(attribute='server_name', default='') | list | unique | length == apache_vhosts | length
+      - apache_vhosts | map(attribute='server_name', default='') | reject('match', __apache_host_name_pattern) | list | length == 0
+      - apache_vhosts | selectattr('tls_cert_path', 'defined') | selectattr('tls_key_path', 'undefined') | list | length == 0
+      - apache_vhosts | selectattr('tls_key_path', 'defined') | selectattr('tls_cert_path', 'undefined') | list | length == 0
     fail_msg: >-
       Every entry in apache_vhosts needs a unique server_name that is safe as a file
-      name, because it goes into the vhost's log file names (letters, digits, and
-      . _ - *; no slashes, spaces or "..").
+      name (letters, digits, and . _ -; no slashes, spaces, * or ".."), and
+      tls_cert_path and tls_key_path must be set together if used.
+    quiet: true
+
+- name: Assert blanked package config names
+  ansible.builtin.assert:
+    that:
+      - apache_blank_confs | reject('match', __apache_file_name_pattern) | list | length == 0
+    fail_msg: >-
+      Every entry in apache_blank_confs must be safe as a file name, so it stays
+      inside /etc/httpd/conf.d.
     quiet: true
 
 - name: Assert virtual host certificates

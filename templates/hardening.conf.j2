@@ -25,17 +25,17 @@ LogFormat "%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\" %D %{SSL
 
 <IfModule headers_module>
 {% for name, value in apache_security_headers | dictsort %}
-    Header set {{ name }} "{{ value }}"
+    Header always set {{ name }} "{{ value }}"
 {% endfor %}
     Header always unset X-Powered-By
     Header unset X-Powered-By
 {% if apache_cookie_flags | bool %}
     # "edit", not "edit*": these patterns also match the empty remainder after
     # the first match, and edit* then recurses until the worker segfaults.
-    Header always edit Set-Cookie "^((?!.*;\s*(?i)HttpOnly).*)$" "$1; HttpOnly"
-    Header always edit Set-Cookie "^((?!.*;\s*(?i)Secure).*)$" "$1; Secure"
-    Header edit Set-Cookie "^((?!.*;\s*(?i)HttpOnly).*)$" "$1; HttpOnly"
-    Header edit Set-Cookie "^((?!.*;\s*(?i)Secure).*)$" "$1; Secure"
+    Header always edit Set-Cookie "^((?!.*;\s*(?i)HttpOnly(?:\s*;|\s*$)).*)$" "$1; HttpOnly"
+    Header always edit Set-Cookie "^((?!.*;\s*(?i)Secure(?:\s*;|\s*$)).*)$" "$1; Secure"
+    Header edit Set-Cookie "^((?!.*;\s*(?i)HttpOnly(?:\s*;|\s*$)).*)$" "$1; HttpOnly"
+    Header edit Set-Cookie "^((?!.*;\s*(?i)Secure(?:\s*;|\s*$)).*)$" "$1; Secure"
 {% endif %}
 </IfModule>
 
@@ -78,6 +78,7 @@ Alias /.well-known/acme-challenge/ "{{ apache_letsencrypt_webroot }}/.well-known
 {% if apache_tls_source == 'letsencrypt' %}
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
 {% endif %}
-    RewriteRule ^ https://%{HTTP_HOST}{{ '' if apache_listen_https | int == 443 else ':' ~ apache_listen_https }}%{REQUEST_URI} [R=301,L]
+    RewriteCond %{HTTP_HOST} ^(\[[0-9a-fA-F:]+\]|[^:]+)(?::\d+)?$
+    RewriteRule ^ https://%1{{ '' if apache_listen_https | int == 443 else ':' ~ apache_listen_https }}%{REQUEST_URI} [R=301,L]
 </VirtualHost>
 {% endif %}
