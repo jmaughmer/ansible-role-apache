@@ -1,7 +1,6 @@
 ---
 # Tests run on the Proxmox test lab: two real KVM VMs cloned from the lab
-# fleet onto the isolated labnet network — SELinux enforcing and firewalld
-# running, the paths containers could never exercise. The pair covers the
+# fleet onto the isolated labnet network — SELinux enforcing, the paths containers could never exercise. The pair covers the
 # role's EL matrix: EL9 and EL10 side by side. The driver connects as a sudo
 # user, so the provisioner's inventory group_vars set ansible_become and
 # every task of the repo's own playbooks runs privileged through it.

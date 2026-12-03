@@ -182,7 +182,7 @@ Tags: `apache`, `apache_assert`, `apache_install`, `apache_tls`, `apache_letsenc
 
 Tests run on the Proxmox test lab: two real KVM VMs cloned from the lab fleet onto its
 isolated labnet network, `apache-default-el9` and `apache-default-el10` — the role's EL
-matrix, with SELinux enforcing and firewalld running, the paths containers never could.
+matrix, with SELinux enforcing, the paths containers never could.
 [`prepare.yml`](molecule/default/prepare.yml) gets the VMs onto the labnet resolver (and
 installs Python 3.11 if a box runs EL8), then lays out the PHP pages the role and the
 verify run expect. The sequence is destroy → syntax → create → prepare → converge →

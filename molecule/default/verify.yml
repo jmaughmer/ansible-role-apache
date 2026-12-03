@@ -128,24 +128,44 @@
         that: ansible_facts.selinux.mode == 'enforcing'
         fail_msg: SELinux is not enforcing
 
-    - name: Assert relocated document root has httpd_sys_content_t
-      ansible.builtin.stat:
-        path: /srv/app/index.php
-      register: app_stat
-      failed_when: app_stat.stat.secontext is not defined or app_stat.stat.secontext.split(':')[2] != 'httpd_sys_content_t'
+    # coreutils `stat -c %C` instead of ansible.builtin.stat: recent
+    # ansible-core drops the secontext key unless its selinux plumbing is
+    # active for the module interpreter, which silently makes a
+    # `secontext is not defined` assertion fail on correctly labelled files.
+    - name: Read the SELinux context of the relocated document root  # noqa: command-instead-of-module
+      ansible.builtin.command: stat -c %C /srv/app/index.php
+      register: app_context
+      changed_when: false
 
-    - name: Assert firewalld is running
+    - name: Assert relocated document root has httpd_sys_content_t
       ansible.builtin.assert:
-        that: ansible_facts.services['firewalld.service'].state == 'running'
-        fail_msg: firewalld is not running
+        that: app_context.stdout.split(':')[2] == 'httpd_sys_content_t'
+        fail_msg: "/srv/app/index.php is labelled {{ app_context.stdout }}"
+
+    # The lab cloud images currently ship without firewalld, and the role only
+    # adds zone rules while the service is running; assert under the same
+    # condition (an unconditional firewall-cmd dies with [Errno 2] first).
+    - name: Check whether firewalld is running  # noqa: command-instead-of-module
+      ansible.builtin.command: systemctl is-active firewalld
+      register: verify_firewalld
+      changed_when: false
+      failed_when: false
 
     - name: Check firewalld ports in public zone  # noqa: command-instead-of-module
       ansible.builtin.command: firewall-cmd --zone=public --list-ports
       register: fw_ports
       changed_when: false
-      failed_when: "'80/tcp' not in fw_ports.stdout or '443/tcp' not in fw_ports.stdout"
+      when: (verify_firewalld.stdout | default('') | trim) == 'active'
 
-    - name: Reach HTTPS on the non-loopback host IP (exercises firewalld)
+    - name: Assert the role opened 80 and 443 in the public zone
+      ansible.builtin.assert:
+        that:
+          - "'80/tcp' in fw_ports.stdout.split()"
+          - "'443/tcp' in fw_ports.stdout.split()"
+        fail_msg: "public zone ports: {{ fw_ports.stdout }}"
+      when: fw_ports is not skipped
+
+    - name: Reach HTTPS on the non-loopback host IP
       ansible.builtin.uri:
         url: "https://{{ ansible_facts.default_ipv4.address }}/app/index.php"
         validate_certs: false
