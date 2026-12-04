@@ -16,5 +16,17 @@
   rescue:
     - name: Check it failed for the right reason
       ansible.builtin.assert:
-        that: expected in (ansible_failed_result.msg | default(''))
-        fail_msg: "Expected the failure to mention: {{ expected }} (got: {{ ansible_failed_result.msg | default(ansible_failed_result) }})"
+        that:
+          # msg covers plain tasks; looped tasks (like the certificate
+          # pairing assert) fail with a generic "One or more items failed"
+          # and carry the real, rendered fail_msg per item in results[].msg.
+          # Still never match the whole result dict: it echoes the assert's
+          # own expression, which quotes the expected phrase verbatim and
+          # would let the wrong rejection pass.
+          - >-
+            expected in (ansible_failed_result.msg | default(''))
+            or expected in (ansible_failed_result.results | default([])
+                            | map(attribute='msg', default='') | join(' '))
+        fail_msg: >-
+          Expected the failure to mention: {{ expected }} (got: {{ ansible_failed_result.msg | default(ansible_failed_result) }};
+          items: {{ ansible_failed_result.results | default([]) | map(attribute='msg', default='') | join(' | ') }})
