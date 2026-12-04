@@ -147,10 +147,13 @@
 
     - name: Reject a key that is not the certificate's key
       block:
+        # Named app.example.test on purpose: with any other name the earlier
+        # "vhost must name an entry" assertion fires first and the pairing
+        # check under test never runs.
         - name: Pair the www certificate with the app key
           ansible.builtin.set_fact:
             ssl_certificates:
-              - name: www.example.test
+              - name: app.example.test
                 certificate:
                   content: "{{ molecule_cert_www }}"
                 key:
